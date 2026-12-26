@@ -43,6 +43,10 @@ namespace dxvk {
     VkFormat dstFormat = VK_FORMAT_UNDEFINED;
     /// Bit indicating whether the input and output dimensions match.
     VkBool32 needsBlit = VK_FALSE;
+    /// Whether AMD FSR1 EASU is used for presentation scaling.
+    VkBool32 useFsr1 = VK_FALSE;
+    /// Whether AMD FSR1 RCAS sharpening is enabled.
+    VkBool32 useRcas = VK_FALSE;
     /// Bit indicating whether a gamma curve is to be applied.
     VkBool32 needsGamma = VK_FALSE;
     /// Bit indicating whether the HUD needs to be composited
@@ -58,6 +62,8 @@ namespace dxvk {
       hash.add(uint32_t(dstSpace));
       hash.add(uint32_t(dstFormat));
       hash.add(uint32_t(needsBlit));
+      hash.add(uint32_t(useFsr1));
+      hash.add(uint32_t(useRcas));
       hash.add(uint32_t(needsGamma));
       hash.add(uint32_t(compositeHud));
       hash.add(uint32_t(compositeCursor));
@@ -71,6 +77,8 @@ namespace dxvk {
           && dstSpace == other.dstSpace
           && dstFormat == other.dstFormat
           && needsBlit == other.needsBlit
+          && useFsr1 == other.useFsr1
+          && useRcas == other.useRcas
           && needsGamma == other.needsGamma
           && compositeHud == other.compositeHud
           && compositeCursor == other.compositeCursor;
@@ -186,12 +194,14 @@ namespace dxvk {
       VkBool32 dstIsSrgb;
       VkBool32 compositeHud;
       VkBool32 compositeCursor;
+      float rcasSharpness;
     };
 
     struct PushConstants {
       VkOffset2D srcOffset;
       VkExtent2D srcExtent;
       VkOffset2D dstOffset;
+    VkExtent2D dstExtent;
       VkOffset2D cursorOffset;
       VkExtent2D cursorExtent;
       uint32_t   samplerGamma;

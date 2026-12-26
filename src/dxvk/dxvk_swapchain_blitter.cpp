@@ -1,9 +1,15 @@
 #include "dxvk_swapchain_blitter.h"
+#include "../util/log/log.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
 
 #include <dxvk_cursor_frag.h>
 #include <dxvk_cursor_vert.h>
 #include <dxvk_present_frag.h>
 #include <dxvk_present_frag_blit.h>
+#include <dxvk_present_frag_fsr1.h>
+#include <dxvk_present_frag_rcas.h>
 #include <dxvk_present_frag_ms.h>
 #include <dxvk_present_frag_ms_blit.h>
 #include <dxvk_present_vert.h>
@@ -299,6 +305,43 @@ namespace dxvk {
     key.dstFormat = dstView->info().format;
     key.needsGamma = m_gammaView != nullptr;
     key.needsBlit = dstRect.extent != srcRect.extent;
+    key.useFsr1 = key.needsBlit
+      && dstRect.extent.width > srcRect.extent.width
+      && dstRect.extent.height > srcRect.extent.height
+      && key.srcSamples == VK_SAMPLE_COUNT_1_BIT
+      && env::getEnvVar("DXVK_SH3_FSR1") == "1";
+    if (key.useFsr1) {
+      static bool fsrLogged = false;
+      if (!fsrLogged) {
+        fsrLogged = true;
+        Logger::info("SH3 FSR1 EASU ACTIVE: "
+          + std::to_string(srcRect.extent.width) + "x"
+          + std::to_string(srcRect.extent.height) + " -> "
+          + std::to_string(dstRect.extent.width) + "x"
+          + std::to_string(dstRect.extent.height));
+      }
+    }
+
+// Enable AMD FSR1 RCAS for native-resolution SDR presentation.
+key.useRcas =
+    !key.needsBlit
+    && key.srcSamples == VK_SAMPLE_COUNT_1_BIT
+    && key.srcSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
+    && key.dstSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
+    && env::getEnvVar("DXVK_SH3_RCAS") == "1";
+
+if (key.useRcas) {
+  static bool rcasLogged = false;
+
+  if (!rcasLogged) {
+    rcasLogged = true;
+
+    Logger::info("SH3 FSR1 RCAS ACTIVE: "
+      + std::to_string(srcRect.extent.width) + "x"
+      + std::to_string(srcRect.extent.height));
+  }
+}
+
     key.compositeHud = composite && m_hudSrv;
     key.compositeCursor = composite && m_cursorView;
 
@@ -342,6 +385,7 @@ namespace dxvk {
     args.srcOffset = srcRect.offset;
     args.srcExtent = srcRect.extent;
     args.dstOffset = dstRect.offset;
+    args.dstExtent = dstRect.extent;
     args.cursorOffset = m_cursorRect.offset;
     args.cursorExtent = m_cursorRect.extent;
     args.samplerGamma = m_samplerGamma->getDescriptor().samplerIndex;
@@ -718,7 +762,7 @@ namespace dxvk {
     const DxvkSwapchainPipelineKey&   key) {
     auto vk = m_device->vkd();
 
-    static const std::array<VkSpecializationMapEntry, 8> specMap = {{
+    static const std::array<VkSpecializationMapEntry, 9> specMap = {{
       { 0, offsetof(SpecConstants, sampleCount),    sizeof(VkSampleCountFlagBits) },
       { 1, offsetof(SpecConstants, gammaBound),     sizeof(VkBool32) },
       { 2, offsetof(SpecConstants, srcSpace),       sizeof(VkColorSpaceKHR) },
@@ -727,6 +771,7 @@ namespace dxvk {
       { 5, offsetof(SpecConstants, dstIsSrgb),      sizeof(VkBool32) },
       { 6, offsetof(SpecConstants, compositeHud),   sizeof(VkBool32) },
       { 7, offsetof(SpecConstants, compositeCursor),sizeof(VkBool32) },
+      { 8, offsetof(SpecConstants, rcasSharpness), sizeof(float) },
     }};
 
     SpecConstants specConstants = { };
@@ -738,6 +783,24 @@ namespace dxvk {
     specConstants.dstIsSrgb = lookupFormatInfo(key.dstFormat)->flags.test(DxvkFormatFlag::ColorSpaceSrgb);
     specConstants.compositeCursor = key.compositeCursor;
     specConstants.compositeHud = key.compositeHud;
+    // Read RCAS sharpness from Heroic/Wine environment.
+    // Default: 1.0, valid range: 0.0 to 2.0.
+  float rcasSharpness = 1.0f;
+
+  if (const char* value = std::getenv("DXVK_SH3_RCAS_SHARPNESS")) {
+  char* end = nullptr;
+  float parsed = std::strtof(value, &end);
+
+  if (end != value && *end == '\0' && std::isfinite(parsed))
+    rcasSharpness = std::clamp(parsed, 0.0f, 2.0f);
+}
+
+specConstants.rcasSharpness = rcasSharpness;
+
+if (key.useRcas) {
+  Logger::info("SH3 FSR1 RCAS sharpness: "
+    + std::to_string(specConstants.rcasSharpness));
+}
 
     // Avoid redundant color space conversions if color spaces
     // and images properties match and we don't do a resolve
@@ -757,10 +820,18 @@ namespace dxvk {
     state.vs = util::DxvkBuiltInShaderStage(dxvk_present_vert, nullptr);
 
     if (key.srcSamples == VK_SAMPLE_COUNT_1_BIT) {
-      state.fs = key.needsBlit
-        ? util::DxvkBuiltInShaderStage(dxvk_present_frag_blit, &specInfo)
-        : util::DxvkBuiltInShaderStage(dxvk_present_frag, &specInfo);
-    } else {
+  if (key.useRcas) {
+    state.fs = util::DxvkBuiltInShaderStage(
+      dxvk_present_frag_rcas, &specInfo);
+  } else if (key.needsBlit) {
+    state.fs = key.useFsr1
+      ? util::DxvkBuiltInShaderStage(dxvk_present_frag_fsr1, &specInfo)
+      : util::DxvkBuiltInShaderStage(dxvk_present_frag_blit, &specInfo);
+  } else {
+    state.fs = util::DxvkBuiltInShaderStage(
+      dxvk_present_frag, &specInfo);
+  }
+} else {
       state.fs = key.needsBlit
         ? util::DxvkBuiltInShaderStage(dxvk_present_frag_ms_blit, &specInfo)
         : util::DxvkBuiltInShaderStage(dxvk_present_frag_ms, &specInfo);
