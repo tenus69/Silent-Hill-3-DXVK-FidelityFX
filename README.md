@@ -26,6 +26,12 @@ This project introduces configurable AMD FidelityFX RCAS sharpening directly int
 
 AMD FidelityFX RCAS sharpening comparison at native 2560x1440 resolution.
 
+## AMD FidelityFX RCAS Showcase
+
+A side-by-side comparison of RCAS enabled and disabled in Silent Hill 3, demonstrating improved image clarity and fine detail.
+
+[![Watch on YouTube](https://img.shields.io/badge/Watch%20on-YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/watch?v=QmQhiu8Emj0)
+
 ## Compatibility
 
 | Platform | Status |
