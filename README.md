@@ -1,5 +1,7 @@
 # Silent Hill 3 — DXVK FidelityFX
 
+[![Download Latest Release](https://img.shields.io/github/v/release/tenus69/Silent-Hill-3-DXVK-FidelityFX?include_prereleases&label=Download&style=for-the-badge&logo=github&color=2ea44f)](https://github.com/tenus69/Silent-Hill-3-DXVK-FidelityFX/releases)
+
 ![AMD FidelityFX](https://img.shields.io/badge/AMD-FidelityFX-ED1C24)
 ![Vulkan](https://img.shields.io/badge/API-Vulkan-AC162C)
 ![DXVK](https://img.shields.io/badge/DXVK-3.1.1-blue)
