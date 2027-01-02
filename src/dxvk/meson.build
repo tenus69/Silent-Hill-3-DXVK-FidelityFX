@@ -10,6 +10,7 @@ dxvk_shaders = files([
   'shaders/dxvk_present_frag_blit.frag',
   'shaders/dxvk_present_frag_fsr1.frag',
   'shaders/dxvk_present_frag_rcas.frag',
+  'shaders/dxvk_present_frag_cas.frag',
   'shaders/dxvk_present_frag_ms.frag',
   'shaders/dxvk_present_frag_ms_blit.frag',
   'shaders/dxvk_present_vert.vert',

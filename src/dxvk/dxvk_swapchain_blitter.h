@@ -47,6 +47,8 @@ namespace dxvk {
     VkBool32 useFsr1 = VK_FALSE;
     /// Whether AMD FSR1 RCAS sharpening is enabled.
     VkBool32 useRcas = VK_FALSE;
+    /// Whether AMD FidelityFX CAS sharpening is enabled.
+    VkBool32 useCas = VK_FALSE;
     /// Bit indicating whether a gamma curve is to be applied.
     VkBool32 needsGamma = VK_FALSE;
     /// Bit indicating whether the HUD needs to be composited
@@ -64,6 +66,7 @@ namespace dxvk {
       hash.add(uint32_t(needsBlit));
       hash.add(uint32_t(useFsr1));
       hash.add(uint32_t(useRcas));
+      hash.add(uint32_t(useCas));
       hash.add(uint32_t(needsGamma));
       hash.add(uint32_t(compositeHud));
       hash.add(uint32_t(compositeCursor));
@@ -79,6 +82,7 @@ namespace dxvk {
           && needsBlit == other.needsBlit
           && useFsr1 == other.useFsr1
           && useRcas == other.useRcas
+          && useCas == other.useCas
           && needsGamma == other.needsGamma
           && compositeHud == other.compositeHud
           && compositeCursor == other.compositeCursor;
@@ -195,6 +199,7 @@ namespace dxvk {
       VkBool32 compositeHud;
       VkBool32 compositeCursor;
       float rcasSharpness;
+      float casSharpness;
     };
 
     struct PushConstants {

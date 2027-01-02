@@ -10,6 +10,7 @@
 #include <dxvk_present_frag_blit.h>
 #include <dxvk_present_frag_fsr1.h>
 #include <dxvk_present_frag_rcas.h>
+#include <dxvk_present_frag_cas.h>
 #include <dxvk_present_frag_ms.h>
 #include <dxvk_present_frag_ms_blit.h>
 #include <dxvk_present_vert.h>
@@ -322,9 +323,30 @@ namespace dxvk {
       }
     }
 
+// Enable AMD FidelityFX CAS for native-resolution SDR presentation.
+key.useCas =
+    !key.needsBlit
+    && key.srcSamples == VK_SAMPLE_COUNT_1_BIT
+    && key.srcSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
+    && key.dstSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
+    && env::getEnvVar("DXVK_SH3_CAS") == "1";
+
+if (key.useCas) {
+  static bool casLogged = false;
+
+  if (!casLogged) {
+    casLogged = true;
+
+    Logger::info("SH3 FidelityFX CAS ACTIVE: "
+      + std::to_string(srcRect.extent.width) + "x"
+      + std::to_string(srcRect.extent.height));
+  }
+}
+
 // Enable AMD FSR1 RCAS for native-resolution SDR presentation.
 key.useRcas =
-    !key.needsBlit
+    !key.useCas
+    && !key.needsBlit
     && key.srcSamples == VK_SAMPLE_COUNT_1_BIT
     && key.srcSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
     && key.dstSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
@@ -762,7 +784,7 @@ if (key.useRcas) {
     const DxvkSwapchainPipelineKey&   key) {
     auto vk = m_device->vkd();
 
-    static const std::array<VkSpecializationMapEntry, 9> specMap = {{
+    static const std::array<VkSpecializationMapEntry, 10> specMap = {{
       { 0, offsetof(SpecConstants, sampleCount),    sizeof(VkSampleCountFlagBits) },
       { 1, offsetof(SpecConstants, gammaBound),     sizeof(VkBool32) },
       { 2, offsetof(SpecConstants, srcSpace),       sizeof(VkColorSpaceKHR) },
@@ -772,6 +794,7 @@ if (key.useRcas) {
       { 6, offsetof(SpecConstants, compositeHud),   sizeof(VkBool32) },
       { 7, offsetof(SpecConstants, compositeCursor),sizeof(VkBool32) },
       { 8, offsetof(SpecConstants, rcasSharpness), sizeof(float) },
+      { 9, offsetof(SpecConstants, casSharpness), sizeof(float) },
     }};
 
     SpecConstants specConstants = { };
@@ -802,10 +825,29 @@ if (key.useRcas) {
     + std::to_string(specConstants.rcasSharpness));
 }
 
+// Read CAS sharpness from Heroic/Wine environment.
+// Default: 0.5, valid range: 0.0 to 1.0.
+float casSharpness = 0.5f;
+
+if (const char* value = std::getenv("DXVK_SH3_CAS_SHARPNESS")) {
+  char* end = nullptr;
+  float parsed = std::strtof(value, &end);
+
+  if (end != value && *end == '\0' && std::isfinite(parsed))
+    casSharpness = std::clamp(parsed, 0.0f, 1.0f);
+}
+
+specConstants.casSharpness = casSharpness;
+
+if (key.useCas) {
+  Logger::info("SH3 FidelityFX CAS sharpness: "
+    + std::to_string(specConstants.casSharpness));
+}
+
     // Avoid redundant color space conversions if color spaces
     // and images properties match and we don't do a resolve
     if (key.srcSpace == key.dstSpace && key.srcSamples == VK_SAMPLE_COUNT_1_BIT
-     && !key.compositeCursor && !key.compositeHud) {
+     && !key.compositeCursor && !key.compositeHud && !key.useCas) {
       specConstants.srcSpace = VK_COLOR_SPACE_PASS_THROUGH_EXT;
       specConstants.dstSpace = VK_COLOR_SPACE_PASS_THROUGH_EXT;
     }
@@ -820,7 +862,10 @@ if (key.useRcas) {
     state.vs = util::DxvkBuiltInShaderStage(dxvk_present_vert, nullptr);
 
     if (key.srcSamples == VK_SAMPLE_COUNT_1_BIT) {
-  if (key.useRcas) {
+  if (key.useCas) {
+    state.fs = util::DxvkBuiltInShaderStage(
+      dxvk_present_frag_cas, &specInfo);
+  } else if (key.useRcas) {
     state.fs = util::DxvkBuiltInShaderStage(
       dxvk_present_frag_rcas, &specInfo);
   } else if (key.needsBlit) {
